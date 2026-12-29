@@ -22,6 +22,9 @@ func (store *SQLStore) CreateUserTx(ctx context.Context, arg CreateUserTxParams)
 			return err
 		}
 
+		if _, err := q.CreateAccount(ctx, CreateAccountParams{Owner: result.User.Username, Currency: "USD"}); err != nil {
+			return err
+		}
 		return arg.AfterCreate(result.User)
 	})
 

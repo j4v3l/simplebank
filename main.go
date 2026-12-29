@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"embed"
 	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -15,17 +18,17 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/rakyll/statik/fs"
 	"github.com/rs/cors"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/techschool/simplebank/api"
+	"github.com/techschool/simplebank/bank"
 	db "github.com/techschool/simplebank/db/sqlc"
-	_ "github.com/techschool/simplebank/doc/statik"
 	"github.com/techschool/simplebank/gapi"
 	"github.com/techschool/simplebank/mail"
 	"github.com/techschool/simplebank/pb"
 	"github.com/techschool/simplebank/util"
+	"github.com/techschool/simplebank/webapp"
 	"github.com/techschool/simplebank/worker"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -33,10 +36,12 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
+//go:embed doc/swagger
+var swaggerFiles embed.FS
+
 var interruptSignals = []os.Signal{
 	os.Interrupt,
 	syscall.SIGTERM,
-	syscall.SIGINT,
 }
 
 func main() {
@@ -56,9 +61,16 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("cannot connect to db")
 	}
+	defer connPool.Close()
 
 	runDBMigration(config.MigrationURL, config.DBSource)
 
+	if config.Environment == "development" {
+		if err := bank.Seed(ctx, connPool); err != nil {
+			log.Fatal().Err(err).Msg("cannot initialize development demo")
+		}
+	}
+	go bank.RunRates(ctx, connPool)
 	store := db.NewStore(connPool)
 
 	redisOpt := asynq.RedisClientOpt{
@@ -70,7 +82,7 @@ func main() {
 	waitGroup, ctx := errgroup.WithContext(ctx)
 
 	runTaskProcessor(ctx, waitGroup, config, redisOpt, store)
-	runGatewayServer(ctx, waitGroup, config, store, taskDistributor)
+	runGatewayServer(ctx, waitGroup, config, store, taskDistributor, connPool)
 	runGrpcServer(ctx, waitGroup, config, store, taskDistributor)
 
 	err = waitGroup.Wait()
@@ -84,6 +96,7 @@ func runDBMigration(migrationURL string, dbSource string) {
 	if err != nil {
 		log.Fatal().Err(err).Msg("cannot create new migrate instance")
 	}
+	defer migration.Close()
 
 	if err = migration.Up(); err != nil && err != migrate.ErrNoChange {
 		log.Fatal().Err(err).Msg("failed to run migrate up")
@@ -99,7 +112,15 @@ func runTaskProcessor(
 	redisOpt asynq.RedisClientOpt,
 	store db.Store,
 ) {
-	mailer := mail.NewGmailSender(config.EmailSenderName, config.EmailSenderAddress, config.EmailSenderPassword)
+	var mailer mail.EmailSender
+	if address := os.Getenv("DEV_SMTP_ADDRESS"); config.Environment == "development" && address != "" {
+		mailer = mail.LocalSender(address)
+	} else if config.Environment == "development" && config.EmailSenderPassword == "" {
+		log.Info().Msg("local development: outbound email disabled")
+		mailer = mail.DisabledSender{}
+	} else {
+		mailer = mail.NewGmailSender(config.EmailSenderName, config.EmailSenderAddress, config.EmailSenderPassword)
+	}
 	taskProcessor := worker.NewRedisTaskProcessor(redisOpt, store, mailer)
 
 	log.Info().Msg("start task processor")
@@ -173,6 +194,7 @@ func runGatewayServer(
 	config util.Config,
 	store db.Store,
 	taskDistributor worker.TaskDistributor,
+	pool *pgxpool.Pool,
 ) {
 	server, err := gapi.NewServer(config, store, taskDistributor)
 	if err != nil {
@@ -197,13 +219,14 @@ func runGatewayServer(
 
 	mux := http.NewServeMux()
 	mux.Handle("/", grpcMux)
+	webapp.Register(ctx, mux, pool, server, taskDistributor, config.Environment == "development")
 
-	statikFS, err := fs.New()
+	swaggerFS, err := fs.Sub(swaggerFiles, "doc/swagger")
 	if err != nil {
-		log.Fatal().Err(err).Msg("cannot create statik fs")
+		log.Fatal().Err(err).Msg("cannot open embedded API documentation")
 	}
 
-	swaggerHandler := http.StripPrefix("/swagger/", http.FileServer(statikFS))
+	swaggerHandler := http.StripPrefix("/swagger/", http.FileServerFS(swaggerFS))
 	mux.Handle("/swagger/", swaggerHandler)
 
 	c := cors.New(cors.Options{
@@ -223,11 +246,16 @@ func runGatewayServer(
 		},
 		AllowCredentials: true,
 	})
-	handler := c.Handler(gapi.HttpLogger(mux))
+	handler := http.NewServeMux()
+	handler.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler.Handle("/", c.Handler(gapi.HttpLogger(mux)))
 
 	httpServer := &http.Server{
-		Handler: handler,
-		Addr:    config.HTTPServerAddress,
+		Handler:           handler,
+		Addr:              config.HTTPServerAddress,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	waitGroup.Go(func() error {

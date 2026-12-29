@@ -23,6 +23,13 @@ type EmailSender interface {
 	) error
 }
 
+// DisabledSender lets local workers process tasks without contacting an SMTP server.
+type DisabledSender struct{}
+
+func (DisabledSender) SendEmail(string, string, []string, []string, []string, []string) error {
+	return nil
+}
+
 type GmailSender struct {
 	name              string
 	fromEmailAddress  string
@@ -62,4 +69,15 @@ func (sender *GmailSender) SendEmail(
 
 	smtpAuth := smtp.PlainAuth("", sender.fromEmailAddress, sender.fromEmailPassword, smtpAuthAddress)
 	return e.Send(smtpServerAddress, smtpAuth)
+}
+
+// LocalSender delivers only to a configured development SMTP sink.
+type LocalSender string
+
+func (address LocalSender) SendEmail(subject, content string, to, cc, bcc, _ []string) error {
+	message := email.NewEmail()
+	message.From = "SimpleBank <hello@simplebank.test>"
+	message.Subject, message.HTML = subject, []byte(content)
+	message.To, message.Cc, message.Bcc = to, cc, bcc
+	return message.Send(string(address), nil)
 }

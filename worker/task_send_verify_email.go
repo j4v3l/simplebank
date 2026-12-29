@@ -2,13 +2,17 @@ package worker
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
+	"os"
+	"strings"
 
 	"github.com/hibiken/asynq"
 	"github.com/rs/zerolog/log"
 	db "github.com/techschool/simplebank/db/sqlc"
-	"github.com/techschool/simplebank/util"
 )
 
 const TaskSendVerifyEmail = "task:send_verify_email"
@@ -49,23 +53,27 @@ func (processor *RedisTaskProcessor) ProcessTaskSendVerifyEmail(ctx context.Cont
 		return fmt.Errorf("failed to get user: %w", err)
 	}
 
+	var code [24]byte
+	rand.Read(code[:])
 	verifyEmail, err := processor.store.CreateVerifyEmail(ctx, db.CreateVerifyEmailParams{
 		Username:   user.Username,
 		Email:      user.Email,
-		SecretCode: util.RandomString(32),
+		SecretCode: base64.RawURLEncoding.EncodeToString(code[:]),
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create verify email: %w", err)
 	}
 
 	subject := "Welcome to Simple Bank"
-	// TODO: replace this URL with an environment variable that points to a front-end page
-	verifyUrl := fmt.Sprintf("http://localhost:8080/v1/verify_email?email_id=%d&secret_code=%s",
-		verifyEmail.ID, verifyEmail.SecretCode)
+	base := strings.TrimRight(os.Getenv("WEB_URL"), "/")
+	if base == "" {
+		base = "http://localhost:3000"
+	}
+	verifyURL := fmt.Sprintf("%s/verify?email_id=%d&secret_code=%s", base, verifyEmail.ID, verifyEmail.SecretCode)
 	content := fmt.Sprintf(`Hello %s,<br/>
 	Thank you for registering with us!<br/>
 	Please <a href="%s">click here</a> to verify your email address.<br/>
-	`, user.FullName, verifyUrl)
+	`, html.EscapeString(user.FullName), html.EscapeString(verifyURL))
 	to := []string{user.Email}
 
 	err = processor.mailer.SendEmail(subject, content, to, nil, nil, nil)
@@ -73,7 +81,6 @@ func (processor *RedisTaskProcessor) ProcessTaskSendVerifyEmail(ctx context.Cont
 		return fmt.Errorf("failed to send verify email: %w", err)
 	}
 
-	log.Info().Str("type", task.Type()).Bytes("payload", task.Payload()).
-		Str("email", user.Email).Msg("processed task")
+	log.Info().Str("type", task.Type()).Msg("processed task")
 	return nil
 }

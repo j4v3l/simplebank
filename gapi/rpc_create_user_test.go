@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
 	mockdb "github.com/techschool/simplebank/db/mock"
 	db "github.com/techschool/simplebank/db/sqlc"
@@ -15,6 +14,7 @@ import (
 	"github.com/techschool/simplebank/util"
 	"github.com/techschool/simplebank/worker"
 	mockwk "github.com/techschool/simplebank/worker/mock"
+	"go.uber.org/mock/gomock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

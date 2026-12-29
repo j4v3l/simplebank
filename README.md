@@ -1,4 +1,117 @@
-# Simple Bank
+# SimpleBank
+
+## Start locally
+
+With Docker and the Compose plugin installed, run this command from the repository root.
+
+```sh
+docker compose up --build
+```
+
+Open [SimpleBank](http://localhost:3000). The Nuxt app starts after Go applies the PostgreSQL migrations and the API passes its health check. Redis runs the verification queue. Mailpit captures development messages locally.
+
+| Service | Address |
+| --- | --- |
+| Nuxt app and server routes | [localhost:3000](http://localhost:3000) |
+| Local email inbox | [localhost:8025](http://localhost:8025) |
+| Go HTTP gateway | [Health check](http://localhost:8080/healthz) and [gRPC gateway documentation](http://localhost:8080/swagger/) |
+| gRPC with reflection | `localhost:9090` |
+| PostgreSQL 19 | `localhost:5432`, database `simple_bank` |
+| Redis and Ollama | Compose network only |
+
+### Explore the demo
+
+Choose **Try demo**. The shared `showcase` profile has 12 months of activity, four funded wallets, virtual cards, invoices and requests. Send a payment to `jordan`, `studio` or `taylor`. These users can transact only within the demo. Changes persist for everyone who opens the same local demo. Avoid entering personal data.
+
+### Create a personal account
+
+Choose **Sign up**. New accounts start with one empty USD wallet. Select **Deposit** to create simulated funds, then open other currencies from **My Wallet**. If you want to try transfers or invoices, register a second user in another browser profile. Both parties need wallets in the same currency.
+
+You can sign in before verification. Open the latest link in [Mailpit](http://localhost:8025), or resend it from **Settings**. Links expire after 15 minutes. Changing the email address resets verification. Compose uses the local inbox regardless of external mail credentials.
+
+All deposits, virtual cards, payments and exchanges stay inside this application. SimpleBank does not move real funds. This configuration is for local development.
+
+### Exchange and local AI
+
+- The API requests four currency codes from [Frankfurter](https://frankfurter.dev/) and saves complete rate sets in PostgreSQL. Quotes show the publication date, fee and destination amount. When the feed is offline the most recent complete quote set is marked as cached. Until the first successful update, use **Refresh rates** to retry.
+- On first launch Docker downloads Ollama and Go requests [Qwen3 1.7B](https://ollama.com/library/qwen3:1.7b) in the background. Allow several GB for the images and the 1.4 GB model. Check the download with `docker compose logs -f ollama` or list installed models with `docker compose exec ollama ollama list`.
+- Ollama runs locally with cloud features disabled. The assistant uses the selected wallet’s calculated totals and recent conversation. It cannot post transactions. Review the linked activity to verify an answer. During loading or a model outage, computed figures and banking remain available.
+
+Edit Vue components in `frontend/app` for hot reload. Rebuild after changing Go code, dependencies or Nuxt configuration. See the [frontend guide](frontend/README.md) for the local Node workflow and [application audit](doc/modernization.md) for screen coverage, API routes and tests.
+
+### Stop and restart
+
+Check services with `docker compose ps`. Stop with Ctrl+C or `docker compose down`. Use `docker compose up --build -d --wait` to run in the background. The `postgres19` and `models` volumes retain records and model files. Removing those volumes erases their data.
+
+Nuxt uses an HTTP-only session cookie backed by PostgreSQL. Sessions expire after a day of inactivity or 30 days total. A password change revokes earlier web sessions. The original gRPC and JSON token endpoints remain available. Their development signing key changes at API restart.
+
+Keep credentials outside the tracked `app.env`. Outside development, configure a private 32-byte `TOKEN_SYMMETRIC_KEY` shared by all API instances. Set `WEB_URL` on the API if verification links should point somewhere other than `http://localhost:3000`.
+
+### Existing accounts and databases
+
+The new ledger uses integer cents. Migration 6 preserves all earlier balances and leaves those wallets outside the new ledger because their original units are unknown. Confirm the units and reconcile the ledger before enabling those wallets. A legacy user without a USD wallet gets one on the first visit.
+
+Development seeding runs in a single transaction. A pre-existing demo is reused. A collision with a personal username or email skips the demo safely and logs a warning.
+
+Compose leaves the old `data-volume` alone. For an upgrade, back up the old database
+with `pg_dump` while it is running on PostgreSQL 14. Restore that dump into an
+empty PostgreSQL 19 database before starting the API. Check the restored data and
+migration version before retiring the original volume. See the
+[PostgreSQL upgrade guide](https://www.postgresql.org/docs/current/upgrading.html).
+
+## Checks and code generation
+
+With Compose running and Go 1.27 installed, run the following from the repository root.
+
+```sh
+make test
+go vet ./...
+```
+
+With no `DB_SOURCE` set, `make test` creates a disposable database in the local
+Compose PostgreSQL instance, migrates it, runs the short Go tests and removes it.
+If you set `DB_SOURCE`, point it at a **migrated test database**. Tests write data.
+The live Gmail test requires an explicit `TEST_EMAIL_RECIPIENT` and is skipped in short mode.
+
+| Command | Purpose |
+| --- | --- |
+| `make sqlc` | Generate Go queries with sqlc 1.32.0. |
+| `make mock` | Regenerate the database and task mocks with Uber Mock 0.6.0. |
+| `make new_migration name=example` | Create a pair of migration files. |
+| `make migrateup` | Apply pending migrations using `DB_URL`. |
+| `make proto` | Regenerate the Go protobuf, gRPC, HTTP gateway and OpenAPI files. |
+| `make db_schema` | Export DBML as SQL using the DBML CLI. |
+| `make db_docs` | Publish the DBML documentation using the authenticated dbdocs CLI. |
+
+For `make proto`, install protoc 36.1 and put these plugins on your PATH.
+
+```sh
+go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.35.0
+go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2@v2.35.0
+```
+
+Go embeds the files under `doc/swagger` at build time. The bundled Swagger UI
+assets come from `swagger-ui-dist` 5.36.0.
+
+## CI and deployment
+
+See the [modernization audit](doc/modernization.md) for checks, dependency exceptions and deployment considerations.
+
+Pushes and pull requests targeting `dev` or `master` run Go and Nuxt checks.
+Only pushes to `release` trigger the existing Go API deployment to EKS. The local Nuxt, Mailpit and Ollama services are outside that job. The deployment identity needs
+access to the cluster and permission to create or patch the `simple-bank-config`
+Secret using the AWS Secrets Manager value `simple_bank`. The pod mounts that
+Secret as `/app/app.env`. Restart pods if you rotate the Secret without changing the image.
+
+The EKS examples assume a controller handling the `nginx` ingress class and gRPC
+annotations. Review the manifests, hostnames, TLS issuer and IAM access for your
+cluster. The release workflow no longer applies the course's cluster administrator
+mapping. The [community ingress-nginx project has retired](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/).
+Choose a supported controller before using these examples on a new cluster.
+
+## Course material
 
 This repository contains the codes of the [Backend Master Class](https://bit.ly/backendmaster) course by [TECH SCHOOL](https://bit.ly/m/techschool).
 
@@ -148,151 +261,3 @@ The service that we’re going to build is a simple bank. It will provide APIs f
 1. Create and manage bank accounts, which are composed of owner’s name, balance, and currency.
 2. Record all balance changes to each of the account. So every time some money is added to or subtracted from the account, an account entry record will be created.
 3. Perform a money transfer between 2 accounts. This should happen within a transaction, so that either both accounts’ balance are updated successfully or none of them are.
-
-## Setup local development
-
-### Install tools
-
-- [Docker desktop](https://www.docker.com/products/docker-desktop)
-- [TablePlus](https://tableplus.com/)
-- [Golang](https://golang.org/)
-- [Homebrew](https://brew.sh/)
-- [Migrate](https://github.com/golang-migrate/migrate/tree/master/cmd/migrate)
-
-  ```bash
-  brew install golang-migrate
-  ```
-
-- [DB Docs](https://dbdocs.io/docs)
-
-  ```bash
-  npm install -g dbdocs
-  dbdocs login
-  ```
-
-- [DBML CLI](https://www.dbml.org/cli/#installation)
-
-  ```bash
-  npm install -g @dbml/cli
-  dbml2sql --version
-  ```
-
-- [Sqlc](https://github.com/kyleconroy/sqlc#installation)
-
-  ```bash
-  brew install sqlc
-  ```
-
-- [Gomock](https://github.com/golang/mock)
-
-  ```bash
-  go install github.com/golang/mock/mockgen@v1.6.0
-  ```
-
-### Setup infrastructure
-
-- Create the bank-network
-
-  ```bash
-  make network
-  ```
-
-- Start postgres container:
-
-  ```bash
-  make postgres
-  ```
-
-- Create simple_bank database:
-
-  ```bash
-  make createdb
-  ```
-
-- Run db migration up all versions:
-
-  ```bash
-  make migrateup
-  ```
-
-- Run db migration up 1 version:
-
-  ```bash
-  make migrateup1
-  ```
-
-- Run db migration down all versions:
-
-  ```bash
-  make migratedown
-  ```
-
-- Run db migration down 1 version:
-
-  ```bash
-  make migratedown1
-  ```
-
-### Documentation
-
-- Generate DB documentation:
-
-  ```bash
-  make db_docs
-  ```
-
-- Access the DB documentation at [this address](https://dbdocs.io/techschool.guru/simple_bank). Password: `secret`
-
-### How to generate code
-
-- Generate schema SQL file with DBML:
-
-  ```bash
-  make db_schema
-  ```
-
-- Generate SQL CRUD with sqlc:
-
-  ```bash
-  make sqlc
-  ```
-
-- Generate DB mock with gomock:
-
-  ```bash
-  make mock
-  ```
-
-- Create a new db migration:
-
-  ```bash
-  make new_migration name=<migration_name>
-  ```
-
-### How to run
-
-- Run server:
-
-  ```bash
-  make server
-  ```
-
-- Run test:
-
-  ```bash
-  make test
-  ```
-
-## Deploy to kubernetes cluster
-
-- [Install nginx ingress controller](https://kubernetes.github.io/ingress-nginx/deploy/#aws):
-
-  ```bash
-  kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v0.48.1/deploy/static/provider/aws/deploy.yaml
-  ```
-
-- [Install cert-manager](https://cert-manager.io/docs/installation/kubernetes/):
-
-  ```bash
-  kubectl apply -f https://github.com/jetstack/cert-manager/releases/download/v1.4.0/cert-manager.yaml
-  ```

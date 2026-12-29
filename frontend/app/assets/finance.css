@@ -1,0 +1,25 @@
+.fin-stack, .fin-row, .fin-actions { display: flex; min-width: 0; gap: var(--gap); }
+.fin-stack { flex-direction: column; }
+.fin-row { justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fin-actions { gap: 8px; align-items: center; flex-wrap: wrap; }
+.fin-amount { font: 700 clamp(22px, 2vw, 32px)/1.15 var(--heading); letter-spacing: -.045em; color: var(--green); overflow-wrap: anywhere; }
+.fin-error { color: #af263b; font-size: 13px; }
+.fin-quiet { color: var(--muted); font-size: 12px; }
+.fin-tag { display: inline-flex; align-items: center; color: #336725; background: #eaf9e2; padding: 4px 7px; border-radius: 7px; font-weight: 600; font-size: 11px; }
+.fin-tag.warn { background: #fff3dc; color: #925600; }
+.fin-tag.danger { background: #ffeaec; color: #ac243b; }
+.fin-empty { display: flex; flex-direction: column; flex: 1; align-items: center; justify-content: center; gap: 12px; padding: 28px 14px; color: var(--muted); text-align: center; font-size: 13px; }
+.fin-icon { display: inline-grid; place-items: center; flex-shrink: 0; background: #c4f4a6; color: var(--green); border-radius: 50%; height: 32px; width: 32px; }
+.fin-card { border: 1px solid var(--line); border-radius: 13px; padding: clamp(12px,1vw,16px); min-width: 0; }
+.fin-compact :is(.btn.small, .icon-btn) { border-radius: 8px; }
+.fin-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--gap); }
+.fin-metrics > div { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.fin-metrics .fin-amount { font-size: clamp(17px,1.45vw,24px); }
+.fin-metrics .fin-icon { background: #f5f8f6; border-radius: 8px; border: 1px solid #eef1ee; }
+.fin-metrics .fin-quiet { font-weight: 500; }
+@media(max-width:550px) {
+  .fin-metrics { grid-template-columns: 1fr; gap: 8px; }
+  .fin-metrics > div { display: grid; align-items: center; grid-template-columns: auto 1fr auto; padding: 10px; }
+  .fin-metrics .fin-quiet { grid-column: 2; grid-row: 1; }
+  .fin-metrics .fin-amount { font-size: 17px; }
+}

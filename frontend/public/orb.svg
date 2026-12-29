@@ -1,0 +1,22 @@
+<svg viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="base" x2="0" y2="1">
+      <stop stop-color="#07382d"/><stop offset=".3" stop-color="#46734e"/><stop offset=".47" stop-color="#d4ed9d"/><stop offset=".67" stop-color="#b5ff7e"/><stop offset=".83" stop-color="#699f5b"/><stop offset="1" stop-color="#032920"/>
+    </linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="10"/></filter>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".73" numOctaves="3" stitchTiles="stitch"/></filter>
+    <clipPath id="edge"><circle cx="80" cy="80" r="79"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <circle cx="80" cy="80" r="79" fill="url(#base)"/>
+    <g filter="url(#soft)">
+      <ellipse cx="19" cy="90" rx="31" ry="21" fill="#675077"/>
+      <ellipse cx="142" cy="52" rx="54" ry="24" transform="rotate(-20 142 52)" fill="#bfff91"/>
+      <ellipse cx="103" cy="92" rx="53" ry="35" fill="#afff74"/>
+      <path d="M40 140q78 22 125-10l-10 45H10z" fill="#001d17"/>
+      <ellipse cx="56" cy="13" rx="39" ry="17" fill="#16513b"/>
+      <ellipse cx="152" cy="90" rx="10" ry="49" fill="#e3ffd0"/>
+    </g>
+    <path fill="#fff" opacity=".24" filter="url(#grain)" d="M0 0h160v160H0z"/>
+  </g>
+</svg>

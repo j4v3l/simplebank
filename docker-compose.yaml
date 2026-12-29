@@ -1,37 +1,85 @@
-version: "3.9"
 services:
   postgres:
-    image: postgres:14-alpine
+    image: postgres:19.0-trixie
     environment:
-      - POSTGRES_USER=root
-      - POSTGRES_PASSWORD=secret
-      - POSTGRES_DB=simple_bank
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: simple_bank
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - data-volume:/var/lib/postgresql/data
+      - postgres19:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "root", "-d", "simple_bank"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   redis:
-    image: redis:7-alpine
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: redis:8.12.2-trixie
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
     ports:
-      - "8080:8080"
-      - "9090:9090"
+      - "127.0.0.1:8025:8025"
+
+  ollama:
+    image: ollama/ollama:0.40.26
     environment:
-      - DB_SOURCE=postgresql://root:secret@postgres:5432/simple_bank?sslmode=disable
-      - REDIS_ADDRESS=redis:6379
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: 2m
+    volumes:
+      - models:/root/.ollama
+
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./app.env:/app/app.env:ro
+    environment:
+      DB_SOURCE: postgresql://root:secret@postgres:5432/simple_bank?sslmode=disable
+      REDIS_ADDRESS: redis:6379
+      DEV_SMTP_ADDRESS: mailpit:1025
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen3:1.7b
     depends_on:
-      - postgres
-      - redis
-    entrypoint:
-      [
-        "/app/wait-for.sh",
-        "postgres:5432",
-        "--",
-        "/app/start.sh"
-      ]
-    command: [ "/app/main" ]
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  frontend:
+    build: ./frontend
+    environment:
+      NUXT_API_PROXY_TARGET: http://api:8080
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./frontend/app:/app/app:ro
+      - ./frontend/server:/app/server:ro
+      - ./frontend/public:/app/public:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
 volumes:
-  data-volume:
+  postgres19:
+  models:

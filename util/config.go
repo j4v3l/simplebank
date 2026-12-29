@@ -1,6 +1,8 @@
 package util
 
 import (
+	"crypto/rand"
+	"fmt"
 	"time"
 
 	"github.com/spf13/viper"
@@ -26,17 +28,26 @@ type Config struct {
 
 // LoadConfig reads configuration from file or environment variables.
 func LoadConfig(path string) (config Config, err error) {
-	viper.AddConfigPath(path)
-	viper.SetConfigName("app")
-	viper.SetConfigType("env")
-
-	viper.AutomaticEnv()
-
-	err = viper.ReadInConfig()
-	if err != nil {
+	v := viper.New()
+	v.AddConfigPath(path)
+	v.SetConfigName("app")
+	v.SetConfigType("env")
+	v.AutomaticEnv()
+	if err = v.ReadInConfig(); err != nil {
 		return
 	}
 
-	err = viper.Unmarshal(&config)
-	return
+	if err = v.Unmarshal(&config); err != nil {
+		return
+	}
+	// Share one ephemeral development key between the HTTP and gRPC servers.
+	if config.Environment == "development" && config.TokenSymmetricKey == "" {
+		var key [32]byte
+		rand.Read(key[:])
+		config.TokenSymmetricKey = string(key[:])
+	}
+	if len(config.TokenSymmetricKey) != 32 {
+		return Config{}, fmt.Errorf("TOKEN_SYMMETRIC_KEY must contain exactly 32 bytes")
+	}
+	return config, nil
 }

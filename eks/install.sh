@@ -1,2 +1,10 @@
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.8.2/deploy/static/provider/aws/deploy.yaml
-kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.13.1/cert-manager.yaml
+#!/bin/sh
+set -eu
+
+# These sample Ingress resources need an existing controller compatible with
+# the nginx class and its gRPC annotations. Do not install retired ingress-nginx.
+if ! kubectl get ingressclass nginx >/dev/null; then
+    echo 'Configure a supported ingress controller for the EKS manifests first.' >&2
+    exit 1
+fi
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml

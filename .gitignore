@@ -1,2 +1,7 @@
 *.log
 .vscode
+
+# Local build outputs and private overrides
+/simplebank
+/.env
+/app.local.env

@@ -44,17 +44,11 @@ func GrpcLogger(
 type ResponseRecorder struct {
 	http.ResponseWriter
 	StatusCode int
-	Body       []byte
 }
 
 func (rec *ResponseRecorder) WriteHeader(statusCode int) {
 	rec.StatusCode = statusCode
 	rec.ResponseWriter.WriteHeader(statusCode)
-}
-
-func (rec *ResponseRecorder) Write(body []byte) (int, error) {
-	rec.Body = body
-	return rec.ResponseWriter.Write(body)
 }
 
 func HttpLogger(handler http.Handler) http.Handler {
@@ -68,13 +62,13 @@ func HttpLogger(handler http.Handler) http.Handler {
 		duration := time.Since(startTime)
 
 		logger := log.Info()
-		if rec.StatusCode != http.StatusOK {
-			logger = log.Error().Bytes("body", rec.Body)
+		if rec.StatusCode >= http.StatusBadRequest {
+			logger = log.Error()
 		}
 
 		logger.Str("protocol", "http").
 			Str("method", req.Method).
-			Str("path", req.RequestURI).
+			Str("path", req.URL.Path).
 			Int("status_code", rec.StatusCode).
 			Str("status_text", http.StatusText(rec.StatusCode)).
 			Dur("duration", duration).

@@ -14,10 +14,22 @@ spec:
       labels:
         app: simple-bank-api
     spec:
+      securityContext:
+        fsGroup: 65532
+      volumes:
+      - name: app-config
+        secret:
+          secretName: simple-bank-config
+          defaultMode: 0440
       containers:
       - name: simple-bank-api
         image: 760486049168.dkr.ecr.eu-west-1.amazonaws.com/simplebank:latest
         imagePullPolicy: Always
+        volumeMounts:
+        - name: app-config
+          mountPath: /app/app.env
+          subPath: app.env
+          readOnly: true
         ports:
         - containerPort: 8080
           name: http-server

@@ -1,18 +1,15 @@
-# Build stage
-FROM golang:1.22-alpine3.19 AS builder
-WORKDIR /app
+FROM golang:1.27.5-bookworm AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
-RUN go build -o main main.go
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/simplebank .
 
-# Run stage
-FROM alpine:3.19
+FROM alpine:3.25.1
 WORKDIR /app
-COPY --from=builder /app/main .
-COPY app.env .
-COPY start.sh .
-COPY wait-for.sh .
+COPY --from=builder /out/simplebank ./simplebank
 COPY db/migration ./db/migration
-
+USER 65532:65532
 EXPOSE 8080 9090
-CMD [ "/app/main" ]
-ENTRYPOINT [ "/app/start.sh" ]
+ENTRYPOINT ["/app/simplebank"]

@@ -40,7 +40,11 @@ func ValidateFullName(value string) error {
 }
 
 func ValidatePassword(value string) error {
-	return ValidateString(value, 6, 100)
+	// bcrypt limits the input by bytes, including for multibyte characters.
+	if len(value) < 6 || len(value) > 72 {
+		return fmt.Errorf("password must contain 6 to 72 bytes")
+	}
+	return nil
 }
 
 func ValidateEmail(value string) error {
